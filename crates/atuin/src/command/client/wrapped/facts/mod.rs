@@ -41,12 +41,14 @@ pub struct Facts {
 const UNKNOWN_EXIT: i64 = -1;
 
 /// The program that `command` runs, past any leading `FOO=bar` assignments and any
-/// `stats.common_prefix`.
+/// `stats.common_prefix`, or an empty string if `command` doesn't start with a program.
 fn program<'a>(settings: &Settings, command: &'a str) -> &'a str {
-    interesting_command(settings, strip_leading_env_vars(command.trim()))
+    let word = interesting_command(settings, strip_leading_env_vars(command.trim()))
         .split_whitespace()
         .next()
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // A shell ends a word at an unquoted operator. For example, `git;` runs `git`.
+    word.split(['|', '&', ';', '<', '>', '(', ')']).next().unwrap_or_default()
 }
 
 /// The program of `command` with its subcommand when the program is one of

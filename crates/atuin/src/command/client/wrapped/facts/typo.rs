@@ -96,6 +96,7 @@ pub fn find_typo<'a>(
         let fix = program(settings, &correction.command);
 
         if !succeeded.contains(typo)
+            && !fix.is_empty()
             && typo.chars().count() >= MIN_TYPO_CHARS
             && TYPO_DISTANCES.contains(&strsim::damerau_levenshtein(typo, fix))
         {
@@ -230,6 +231,23 @@ mod tests {
     fn typo_reads_the_program_after_assignments(settings: Settings) {
         let history = twice("FOO=1 gti status", "FOO=1 git status");
         assert_eq!(find_typo(&settings, &Redactor::default(), &history).unwrap().typo, "gti");
+    }
+
+    /// A shell operator ends the program, so the correction is the program that ran.
+    #[rstest]
+    #[case::semicolon("gti status", "git; echo ok", Some("git"))]
+    #[case::pipe("gti log", "git|less", Some("git"))]
+    #[case::redirect("gti log", "git>log.txt", Some("git"))]
+    #[case::subshell("gt", "(cd src && make)", None)]
+    fn typo_reads_the_program_before_an_operator(
+        settings: Settings,
+        #[case] typo: &str,
+        #[case] fix: &str,
+        #[case] expected: Option<&str>,
+    ) {
+        let history = twice(typo, fix);
+        let found = find_typo(&settings, &Redactor::default(), &history);
+        assert_eq!(found.as_ref().map(|typo| typo.fix.as_str()), expected);
     }
 
     #[rstest]

@@ -1341,8 +1341,8 @@ impl AiSessionDatabase {
         Ok(std::time::Duration::from_millis(u64::try_from(millis).unwrap_or(0)))
     }
 
-    /// The messages in sessions that started in `since..until`, counting a message that a fork or
-    /// a copy repeats from its original once.
+    /// The messages in sessions that started in `since..until`, as [`Session::message_count`]
+    /// counts them, counting a message that a fork or a copy repeats from its original once.
     pub async fn started_message_count(
         &self,
         since: Timestamp,
@@ -1351,8 +1351,8 @@ impl AiSessionDatabase {
         let (count,): (i64,) = db::query_as(concat!(
             "SELECT COUNT(*) FROM (SELECT ",
             original_rank!(),
-            " AS rank FROM messages m JOIN sessions c ON c.id = m.session WHERE c.started_at >= ? \
-             AND c.started_at < ?) WHERE rank = 1"
+            " AS rank FROM messages m JOIN sessions c ON c.id = m.session WHERE m.blocks != 0 AND \
+             c.started_at >= ? AND c.started_at < ?) WHERE rank = 1"
         ))
         .bind(since.as_millisecond())
         .bind(until.as_millisecond())
@@ -5873,6 +5873,20 @@ mod tests {
     ) {
         let db = copies_db().await;
         assert_eq!(db.started_message_count(at(since), at(until)).await.unwrap(), want);
+    }
+
+    /// A row without content, such as a row that holds only usage, isn't a message.
+    #[rstest]
+    #[tokio::test]
+    async fn started_messages_skip_rows_without_content() {
+        let db = AiSessionDatabase::in_memory().await.unwrap();
+        let prompt = claude_row("solo", None, "u1", 0, None, 0);
+        let mut usage = claude_row("solo", None, "a1", 1, Some("msg_A"), 10);
+        usage.content = Vec::new();
+        for message in [prompt, usage] {
+            db.append(&message).await.unwrap();
+        }
+        assert_eq!(db.started_message_count(at(0), at(100)).await.unwrap(), 1);
     }
 
     // --- Wrapped queries ------------------------------------------------------------------------
