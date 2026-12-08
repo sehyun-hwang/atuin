@@ -16,6 +16,7 @@
 //!   transcript, then what the copy holds past what it copied (matched by what both copies say).
 
 pub mod store;
+pub mod write;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -377,7 +378,13 @@ pub(crate) fn read(
                     // one past a copy of the transcript from the transcript's last line, which
                     // capture read just before, however many reads of the store later.
                     if rejoin.read.is_empty() && from > 0 && !past_copy {
-                        rejoin.link = Some(message_id(list, from - 1));
+                        let before = snapshot.messages.get(&list[from - 1]);
+                        let json = before.and_then(|b| serde_json::from_slice::<Value>(b).ok());
+                        rejoin.link = Some(
+                            json.as_ref()
+                                .and_then(written_id)
+                                .map_or_else(|| message_id(list, from - 1), str::to_owned),
+                        );
                     }
                     rejoin.compacting = false;
                     // A read starting mid-turn (past a copy of the transcript, say) takes the
@@ -660,9 +667,10 @@ impl<'a> Session<'a> {
         prev: Option<i64>,
     ) -> HostMessage {
         let mut message = HostMessage::from_json(json, &self.snapshot.timing, request);
-        message.id = message_id(list, index);
-        message.at_ms = message
-            .at_ms
+        message.id = written_id(json).map_or_else(|| message_id(list, index), str::to_owned);
+        message.at_ms = json["providerOptions"]["atuin"]["ts"]
+            .as_i64()
+            .or(message.at_ms)
             .map(|at| prev.map_or(at, |prev| at.max(prev)))
             .or(prev)
             .or_else(|| self.started());
@@ -703,6 +711,57 @@ impl Rejoin {
         message.follows = self.link.replace(message.id.clone());
         self.read.insert(message.id.clone());
     }
+}
+
+/// What sync needs of the session whose store is at `path`: its root's id, the id capture gives
+/// each message of its list ([`list_ids`]), and the rows atuin wrote into the messages before them
+/// (`providerOptions.atuin.merged`, row → message). `None` before Grok Build has written a root.
+pub(crate) async fn list(
+    path: &Path,
+) -> Result<Option<(String, Vec<String>, HashMap<String, String>)>, StoreError> {
+    let mut conn = store::connect_read(path).await?;
+    let snapshot = store::snapshot(&mut conn, |_| 0, false, &mut TurnCache::default()).await;
+    let _ = sqlx::Connection::close(conn).await;
+    let Some(snapshot) = snapshot? else {
+        return Ok(None);
+    };
+    let list = &snapshot.root.messages;
+    let jsons: Vec<Value> = list
+        .iter()
+        .map(|id| {
+            snapshot
+                .messages
+                .get(id)
+                .and_then(|b| serde_json::from_slice(b).ok())
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut merged = HashMap::new();
+    for json in &jsons {
+        if let Some(rows) = json["providerOptions"]["atuin"]["merged"].as_object() {
+            merged.extend(
+                rows.iter()
+                    .filter_map(|(row, into)| Some((row.clone(), into.as_str()?.to_owned()))),
+            );
+        }
+    }
+    let root = snapshot.meta.root.map(|r| store::hex(&r)).unwrap_or_default();
+    Ok(Some((root, list_ids(list, &jsons), merged)))
+}
+
+/// The row a message atuin wrote is ([`mod@write`]), by the source id it was captured under.
+fn written_id(json: &Value) -> Option<&str> {
+    json["providerOptions"]["atuin"]["id"].as_str().filter(|id| !id.is_empty())
+}
+
+/// The id of each message of a session's list, whose JSON is `jsons`, as capture gives it: the
+/// row it was written from (see [`mod@write`]), else [`message_id`].
+pub(crate) fn list_ids(list: &[BlobId], jsons: &[Value]) -> Vec<String> {
+    (0..list.len())
+        .map(|at| {
+            jsons.get(at).and_then(written_id).map_or_else(|| message_id(list, at), str::to_owned)
+        })
+        .collect()
 }
 
 /// The id of the message at `index` of `list`: its blob's, numbered when the blob is in the list
@@ -766,9 +825,13 @@ fn failed(json: &Value, part: &Value) -> bool {
 }
 
 /// The changes an edit made (`Write`, `StrReplace`, ...), from the unified diff kept beside the
-/// result (see [`result_output`]). The diff's headers name the file `a/` and `b/` in front of its absolute path, so a
+/// result (see [`result_output`]), or for a result atuin wrote, the patch it was captured with. The diff's headers name the file `a/` and `b/` in front of its absolute path, so a
 /// diff of one file is named by the path the result gives instead.
 fn edit_patch(call: &ToolCallId, json: &Value) -> Option<Patch> {
+    let written = &json["providerOptions"]["atuin"]["patches"][call.as_ref()];
+    if !written.is_null() {
+        return serde_json::from_value(written.clone()).ok();
+    }
     let success =
         &result_output(&json["providerOptions"]["cursor"]["highLevelToolCallResult"])["success"];
     let mut files = FilePatch::from_diff(success["diffString"].as_str()?);
