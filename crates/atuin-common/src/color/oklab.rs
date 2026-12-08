@@ -244,7 +244,7 @@ mod tests {
         assert!(shown.chroma() < color.chroma(), "{shown:?}");
     }
 
-    /// Lightening goes no further than the condition needs, and keeps the hue.
+    /// Raising the lightness goes no further than the condition needs, and keeps the hue.
     #[rstest]
     #[case::navy(NAVY)]
     #[case::violet(VIOLET)]

@@ -195,6 +195,7 @@ mod tests {
     use crate::command::client::wrapped::player::prose::{Piece, Role};
     use crate::command::client::wrapped::player::script::{Choice, Ending, Step};
     use crate::command::client::wrapped::scenes::resolve_viewer_shell;
+    use crate::command::client::wrapped::unix_separators;
 
     const HOME: &str = "/home/viewer";
 
@@ -254,7 +255,7 @@ mod tests {
             Step::Choice(choice) => {
                 let labels: Vec<&str> =
                     choice.options.iter().map(|option| option.label.as_str()).collect();
-                Some(format!("({})", labels.join(" | ")))
+                Some(unix_separators(&format!("({})", labels.join(" | "))))
             }
             Step::NewScreen => Some("---".to_owned()),
             _ => None,
@@ -332,7 +333,7 @@ mod tests {
             panic!("the scene offers two options: {:#?}", scene.steps);
         };
 
-        assert_eq!(fix.label, label);
+        assert_eq!(unix_separators(&fix.label), label);
         assert_eq!(fix.action.as_ref(), Some(&action));
         assert!(fix.then.is_empty(), "{:?}", fix.then);
         assert_eq!(better.label, "I'll do better");
@@ -368,7 +369,7 @@ mod tests {
     ) {
         let facts = typed_in(facts, typo_shell);
         let scene = scene_for(&facts, &env(viewer)).expect("`gti` can be aliased");
-        assert_eq!(choice(&scene).options[0].label, label);
+        assert_eq!(unix_separators(&choice(&scene).options[0].label), label);
     }
 
     /// A typo in a shell that Atuin doesn't support, from a viewer whose environment doesn't name
@@ -409,7 +410,7 @@ mod tests {
             ..env(ShellKind::Zsh)
         };
         let scene = scene_for(&facts, &env).expect("`gti` can be aliased");
-        assert_eq!(choice(&scene).options[0].label, label);
+        assert_eq!(unix_separators(&choice(&scene).options[0].label), label);
     }
 
     /// fish reads `fish/config.fish` from `$XDG_CONFIG_HOME` if the variable is set, and from
@@ -428,7 +429,7 @@ mod tests {
             ..env(ShellKind::Fish)
         };
         let scene = scene_for(&facts, &env).expect("`gti` can be aliased");
-        assert_eq!(choice(&scene).options[0].label, label);
+        assert_eq!(unix_separators(&choice(&scene).options[0].label), label);
     }
 
     /// The demo profiles show each kind of offer, and the tie profile shows the film without the
@@ -577,7 +578,7 @@ mod tests {
         #[case] expected: &str,
     ) {
         let report = report(&action, &outcome, Some(Path::new(HOME)));
-        assert_eq!(report.to_string(), expected);
+        assert_eq!(unix_separators(&report.to_string()), expected);
     }
 
     /// The demo's note is muted, so it reads as an aside.

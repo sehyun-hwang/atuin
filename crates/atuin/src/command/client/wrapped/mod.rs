@@ -280,6 +280,13 @@ fn print_card(facts: &Facts, out: &mut impl io::Write) -> Result<()> {
     Ok(())
 }
 
+/// `text` with `/` in the place of the platform's path separator, so that a test can compare a
+/// path that the film shows with the path as Unix writes it.
+#[cfg(test)]
+fn unix_separators(text: &str) -> String {
+    text.replace(std::path::MAIN_SEPARATOR, "/")
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
@@ -547,7 +554,7 @@ mod tests {
 
         let report = perform_action(&action, effects(Some(DemoProfile::Typical)), &env);
         assert_eq!(
-            report.to_string(),
+            unix_separators(&report.to_string()),
             "Added to ~/.config/fish/config.fish. New shells will pick it up.\nThis is a demo, so \
              nothing was written."
         );
@@ -566,7 +573,7 @@ mod tests {
 
         let report = perform_action(&action, effects(None), &env);
         assert_eq!(
-            report.to_string(),
+            unix_separators(&report.to_string()),
             "Added to ~/.config/fish/config.fish. New shells will pick it up."
         );
         assert_eq!(
@@ -583,7 +590,7 @@ mod tests {
         fs::create_dir_all(home.path().join(".config/fish/config.fish")).unwrap();
         let action = add_alias(year, &env);
 
-        let report = perform_action(&action, effects(None), &env).to_string();
+        let report = unix_separators(&perform_action(&action, effects(None), &env).to_string());
         assert!(report.starts_with("Couldn't write ~/.config/fish/config.fish: "), "{report}");
     }
 

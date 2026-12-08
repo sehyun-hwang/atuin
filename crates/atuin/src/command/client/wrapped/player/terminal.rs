@@ -495,6 +495,7 @@ mod tests {
     };
     use crate::command::client::wrapped::scenes::intro::intro;
     use crate::command::client::wrapped::scenes::{SceneEnv, age, mistakes, totals};
+    use crate::command::client::wrapped::unix_separators;
     use crate::command::client::wrapped::verdict::Verdicts;
 
     /// The playhead at the start of a screen.
@@ -1319,12 +1320,13 @@ mod tests {
 
         press_for(&mut film, &mut terminal, KeyCode::Left, settled, &mut perform);
         let buf = terminal.backend().buffer();
-        assert_eq!(highlighted(buf), "Add to ~/.config/fish/config.fish");
+        assert_eq!(unix_separators(&highlighted(buf)), "Add to ~/.config/fish/config.fish");
         assert_eq!(row(buf, buf.area.bottom() - 1), PROMPT_CHOOSE);
 
         press_for(&mut film, &mut terminal, KeyCode::Char(' '), settled, &mut perform);
         assert_eq!(runs.get(), 0);
-        assert_eq!(highlighted(terminal.backend().buffer()), "Add to ~/.config/fish/config.fish");
+        let buf = terminal.backend().buffer();
+        assert_eq!(unix_separators(&highlighted(buf)), "Add to ~/.config/fish/config.fish");
 
         press_for(&mut film, &mut terminal, KeyCode::Enter, settled, &mut perform);
         assert_eq!(runs.get(), 1);

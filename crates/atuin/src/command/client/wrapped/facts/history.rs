@@ -424,6 +424,7 @@ mod tests {
     use rstest::{fixture, rstest};
 
     use super::*;
+    use crate::command::client::wrapped::unix_separators;
 
     #[fixture]
     fn year() -> WrappedYear {
@@ -550,7 +551,7 @@ mod tests {
             .into();
 
         let facts = facts_of(&settings, &year, &[entry], Some(Path::new("/home/u")));
-        assert_eq!(facts.first_command.unwrap().cwd, "~/code");
+        assert_eq!(unix_separators(&facts.first_command.unwrap().cwd), "~/code");
     }
 
     #[rstest]
